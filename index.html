@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GTA 7 3D - 3 SPOSOBY NA LOTNISKO</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#000;color:#fff;font-family:'Segoe UI',Arial;overflow:hidden}
+#game{position:fixed;inset:0;width:100vw;height:100vh;display:block}
+#crosshair{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);font-size:26px;z-index:10;pointer-events:none;text-shadow:0 0 8px #000}
+#hud{position:fixed;top:14px;left:14px;z-index:10;background:rgba(0,0,0,.78);padding:14px 16px;border-radius:14px;min-width:290px;border:1px solid #333}
+#hud h1{color:#f1c40f;font-size:18px}
+#hud h1 span{color:#fff;font-size:11px}
+.row{display:flex;justify-content:space-between;margin-top:6px;font-size:13px}
+.bar{height:8px;background:#222;border-radius:99px;overflow:hidden;margin-top:4px}
+.bar i{display:block;height:100%;background:#2ecc71;transition:.3s;width:100%}
+#rightPanel{position:fixed;top:14px;right:14px;background:rgba(0,0,0,.82);padding:12px 14px;border-radius:12px;width:280px;border-left:4px solid #f1c40f;z-index:10}
+#rightPanel b{color:#f1c40f}
+#rightText{font-size:12px;line-height:1.6;color:#ddd;margin-top:6px}
+#alarmBanner{position:fixed;top:70px;left:50%;transform:translateX(-50%);background:#e74c3c;color:#fff;font-weight:900;padding:10px 22px;border-radius:99px;display:none;z-index:20;animation:blink .6s infinite}
+@keyframes blink{50%{opacity:.4}}
+#controls{position:fixed;bottom:14px;left:14px;background:rgba(0,0,0,.72);padding:10px 14px;border-radius:12px;font-size:12px;line-height:1.8;color:#bbb;z-index:10}
+#controls b{color:#fff}
+.kbd{background:#222;border:1px solid #555;border-bottom-width:3px;padding:1px 7px;border-radius:6px;color:#fff}
+#interact{position:fixed;bottom:130px;left:50%;transform:translateX(-50%);background:#f1c40f;color:#000;font-weight:900;padding:12px 20px;border-radius:99px;display:none;z-index:10}
+#damage{position:fixed;inset:0;pointer-events:none;background:radial-gradient(circle,transparent 55%,rgba(231,76,60,.65) 100%);opacity:0;transition:opacity .2s;z-index:15}
+#winBanner{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);background:rgba(0,0,0,.9);border:2px solid #2ecc71;padding:24px 32px;border-radius:16px;text-align:center;display:none;z-index:25}
+#winBanner h2{color:#2ecc71;margin-bottom:8px}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="crosshair">+</div>
+<div id="damage"></div>
+<div id="alarmBanner">ALARM! STREFY LOTNISKA PILNUJE OCHRONA</div>
+
+<div id="hud">
+  <h1>GTA 7 3D <span>LOTNISKO</span></h1>
+  <div class="row"><span>Zdrowie</span><span id="hpVal">100%</span></div>
+  <div class="bar"><i id="hpBar"></i></div>
+  <div class="row"><span>Poziom poszukiwań</span><span id="wantedVal">★☆☆☆☆</span></div>
+  <div class="row"><span>Dystans do lotniska</span><span id="distVal">--- m</span></div>
+  <div class="row"><span>Pojazd</span><span id="vehVal">Pieszo</span></div>
+</div>
+
+<div id="rightPanel">
+  <b>3 SPOSOBY NA LOTNISKO</b>
+  <div id="rightText">
+    1. <b>Autostrada (czerwone auto):</b> szybka droga prosto do bramy.<br>
+    2. <b>Rampa kaskaderska (niebieskie auto):</b> wybierz skrót przez rampę nad ogrodzeniem.<br>
+    3. <b>Helikopter (lądowisko):</b> wsiądź z klawiszem <b>E</b> i leć wprost na pas startowy.
+  </div>
+</div>
+
+<div id="controls">
+  <b>Sterowanie:</b>
+  <span class="kbd">W A S D</span> ruch / lot ·
+  <span class="kbd">SHIFT</span> sprint / boost ·
+  <span class="kbd">E</span> wsiądź / wysiądź ·
+  <span class="kbd">R</span> reset
+</div>
+
+<div id="interact">Naciśnij [E], aby wsiąść</div>
+
+<div id="winBanner">
+  <h2>DOTARŁEŚ NA LOTNISKO!</h2>
+  <p id="winMethod">Wybrana trasa zaliczona.</p>
+</div>
+
+<script src="https://cloudflare.com"></script>
+<script>
+const canvas = document.getElementById('game');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setSize(window.innerWidth, window.innerHeight);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x1b263b);
+scene.fog = new THREE.FogExp2(0x1b263b, 0.0045);
+
+const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.1, 600);
+
+const hemi = new THREE.HemisphereLight(0xffffff, 0x2c3e50, 1.1);
+scene.add(hemi);
+const dir = new THREE.DirectionalLight(0xfff1c1, 1.2);
+dir.position.set(60, 100, 40);
+scene.add(dir);
+
+const ground = new THREE.Mesh(
+  new THREE.PlaneGeometry(500, 500),
+  new THREE.MeshStandardMaterial({ color: 0x222831, roughness: 0.9 })
+);
+ground.rotation.x = -Math.PI / 2;
+scene.add(ground);
+
+const airportPos = new THREE.Vector3(0, 0.05, -150);
+const runway = new THREE.Mesh(
+  new THREE.BoxGeometry(28, 0.1, 90),
+  new THREE.MeshStandardMaterial({ color: 0x393e46 })
+);
+runway.position.copy(airportPos);
+scene.add(runway);
+
+const beacon = new THREE.Mesh(
+  new THREE.BoxGeometry(6, 12, 6),
+  new THREE.MeshStandardMaterial({ color: 0xf1c40f, emissive: 0xf1c40f, emissiveIntensity: 0.6 })
+);
+beacon.position.set(22, 6, -150);
+scene.add(beacon);
+
+const ramp = new THREE.Mesh(
+  new THREE.BoxGeometry(10, 2, 18),
+  new THREE.MeshStandardMaterial({ color: 0xe67e22 })
+);
+ramp.position.set(-25, 1, -55);
+ramp.rotation.x = 0.22;
+scene.add(ramp);
+
+const boxGeo = new THREE.BoxGeometry(14, 16, 14);
+const boxMat = new THREE.MeshStandardMaterial({ color: 0x415a77 });
+[[-45, 8, -20], [45, 8, -30], [35, 8, -95], [-55, 8, -110]].forEach(([x, y, z]) => {
+  const m = new THREE.Mesh(boxGeo, boxMat);
+  m.position.set(x, y, z);
+  scene.add(m);
+});
+
+const player = new THREE.Mesh(
+  new THREE.BoxGeometry(1.4, 2.2, 1.4),
+  new THREE.MeshStandardMaterial({ color: 0x2ecc71 })
+);
+player.position.set(0, 1.1, 40);
+scene.add(player);
+
+function makeCar(color, x, z) {
+  const car = new THREE.Mesh(
+    new THREE.BoxGeometry(2.6, 1.4, 5),
+    new THREE.MeshStandardMaterial({ color })
+  );
+  car.position.set(x, 0.7, z);
+  scene.add(car);
+  return car;
+}
+const carHighway = makeCar(0xe74c3c, 12, 20);
+const carRamp = makeCar(0x3498db, -25, -25);
+
+const heli = new THREE.Mesh(
+  new THREE.BoxGeometry(3.2, 2.2, 6.5),
+  new THREE.MeshStandardMaterial({ color: 0xf1c40f })
+);
+heli.position.set(28, 1.1, 15);
+scene.add(heli);
+
+const vehicles = [
+  { mesh: carHighway, name: 'Auto autostradowe', type: 'car', speed: 34 },
+  { mesh: carRamp, name: 'Auto kaskaderskie', type: 'car', speed: 38 },
+  { mesh: heli, name: 'Helikopter', type: 'heli', speed: 42 }
+];
+
+let currentVeh = null;
+let hp = 100;
+let wanted = 1;
+let won = false;
+const keys = {};
+
+window.addEventListener('keydown', (e) => {
+  const k = e.key.toLowerCase();
+  keys[k] = true;
+  if (k === 'e') toggleVehicle();
+  if (k === 'r') resetGame();
+});
+window.addEventListener('keyup', (e) => (keys[e.key.toLowerCase()] = false));
+
+function toggleVehicle() {
+  if (won) return;
+  if (currentVeh) {
+    player.visible = true;
+    player.position.set(currentVeh.mesh.position.x + 3, 1.1, currentVeh.mesh.position.z);
+    currentVeh = null;
+    document.getElementById('vehVal').textContent = 'Pieszo';
+    return;
+  }
+  const near = vehicles.find((v) => v.mesh.position.distanceTo(player.position) < 6);
+  if (near) {
+    currentVeh = near;
+    player.visible = false;
+    document.getElementById('vehVal').textContent = near.name;
+    wanted = Math.min(5, wanted + 1);
+  }
+}
+
+function resetGame() {
+  hp = 100;
+  wanted = 1;
+  won = false;
+  currentVeh = null;
+  player.visible = true;
+  player.position.set(0, 1.1, 40);
+  carHighway.position.set(12, 0.7, 20);
+  carRamp.position.set(-25, 0.7, -25);
+  heli.position.set(28, 1.1, 15);
+  document.getElementById('winBanner').style.display = 'none';
+  document.getElementById('vehVal').textContent = 'Pieszo';
+}
+
+const clock = new THREE.Clock();
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.05);
+
+  const actor = currentVeh ? currentVeh.mesh : player;
+  const baseSpeed = currentVeh ? currentVeh.speed : (keys['shift'] ? 18 : 11);
+  const boost = keys['shift'] && currentVeh ? 1.45 : 1;
+  const moveSpeed = baseSpeed * boost * dt;
+
+  let moved = false;
+  if (!won) {
+    if (keys['w']) { actor.position.z -= moveSpeed; moved = true; }
+    if (keys['s']) { actor.position.z += moveSpeed; moved = true; }
+    if (keys['a']) { actor.position.x -= moveSpeed; moved = true; }
+    if (keys['d']) { actor.position.x += moveSpeed; moved = true; }
+  }
+
+  if (currentVeh && actor.position.distanceTo(ramp.position) < 9) {
+    actor.position.y = Math.min(18, actor.position.y + 22 * dt);
+  } else if (currentVeh && currentVeh.type === 'heli') {
+    const targetY = moved ? 14 : 1.1;
+    actor.position.y += (targetY - actor.position.y) * 3 * dt;
+  } else {
+    actor.position.y = Math.max(currentVeh ? 0.7 : 1.1, actor.position.y - 16 * dt);
+  }
+
+  const camOffset = currentVeh && currentVeh.type === 'heli'
+    ? new THREE.Vector3(0, 12, 22)
+    : new THREE.Vector3(0, 7, 14);
+  camera.position.lerp(actor.position.clone().add(camOffset), 0.12);
+  camera.lookAt(actor.position.x, actor.position.y + 1.5, actor.position.z - 6);
+
+  const canEnter = !currentVeh && vehicles.some((v) => v.mesh.position.distanceTo(player.position) < 6);
+  document.getElementById('interact').style.display = canEnter ? 'block' : 'none';
+
+  const dist = Math.round(actor.position.distanceTo(airportPos));
+  const nearAirport = dist < 65;
+  document.getElementById('alarmBanner').style.display = nearAirport && !won ? 'block' : 'none';
+  if (nearAirport && !won) {
+    hp = Math.max(0, hp - 6 * dt);
+    document.getElementById('damage').style.opacity = Math.sin(performance.now() * 0.01) * 0.35 + 0.35;
+  } else {
+    document.getElementById('damage').style.opacity = 0;
+  }
+
+  if (!won && dist < 24) {
+    won = true;
+    const methodText = currentVeh
+      ? `Dotarłeś używając: ${currentVeh.name}!`
+      : 'Dotarłeś na piechotę!';
+    document.getElementById('winMethod').textContent = methodText; document.getElementById('winBanner').style.display = 'block';
+}
+document.getElementById('hpVal').textContent = ${Math.round(hp)}%;
+document.getElementById('hpBar').style.width = ${hp}%;
+document.getElementById('wantedVal').textContent = '★'.repeat(wanted) + '☆'.repeat(5 - wanted);
+document.getElementById('distVal').textContent = ${dist} m;
+renderer.render(scene, camera);
+}
+animate();
+window.addEventListener('resize', () => {
+camera.aspect = window.innerWidth / window.innerHeight;
+camera.updateProjectionMatrix();
+renderer.setSize(window.innerWidth, window.innerHeight);
+});
